@@ -2,6 +2,27 @@
 
 const visited = Symbol('visited')
 
+function getTemplateQuasis(node) {
+  if (node && node.type === 'TemplateLiteral') {
+    return node.quasis
+  }
+  return null
+}
+
+function getStringValue(node) {
+  if (!node) return ''
+  if (node.type === 'StringLiteral') {
+    return node.value
+  }
+  if (node.type === 'TemplateLiteral' && node.quasis && node.quasis.length === 1) {
+    return node.quasis[0].value.cooked
+  }
+  if (node.type === 'Identifier' || node.type === 'JSXIdentifier') {
+    return node.name
+  }
+  return ''
+}
+
 function getImportArgPath(p) {
   return p.parentPath.get('arguments')[0]
 }
@@ -11,11 +32,11 @@ function trimChunkNameBaseDir(baseDir) {
 }
 
 function getMagicCommentChunkName(importArgNode) {
-  const { quasis, expressions } = importArgNode
-  if (!quasis) return trimChunkNameBaseDir(importArgNode.value)
+  const quasis = getTemplateQuasis(importArgNode)
+  if (!quasis) return trimChunkNameBaseDir(getStringValue(importArgNode))
 
   const baseDir = quasis[0].value.cooked
-  const hasExpressions = expressions.length > 0
+  const hasExpressions = importArgNode.expressions.length > 0
   const chunkName = baseDir + (hasExpressions ? '[request]' : '')
   return trimChunkNameBaseDir(chunkName)
 }
@@ -25,6 +46,16 @@ function addLeadComments(argPath) {
 
   delete argPath.node.leadingComments
   argPath.addComment('leading', ` webpackChunkName: '${chunkName}' `)
+}
+
+function isThenCallGrandpa(grandpaPath) {
+  return grandpaPath &&
+    grandpaPath.node &&
+    grandpaPath.node.type === 'CallExpression' &&
+    grandpaPath.node.callee &&
+    grandpaPath.node.callee.type === 'MemberExpression' &&
+    grandpaPath.node.callee.property &&
+    grandpaPath.node.callee.property.name === 'then'
 }
 
 function updateLeadingComment(argPath) {
@@ -57,14 +88,18 @@ module.exports = function pathChunkNamePlugin({ template }) {
         if (p[visited]) return
         p[visited] = true
 
-        const argPath = getImportArgPath(p)
+        if (!p.parentPath || !p.parentPath.node || p.parentPath.node.type !== 'CallExpression') {
+          return
+        }
+
+        const argPath = p.parentPath.get('arguments', 0)
+        if (!argPath || !argPath.node) return
+
         updateLeadingComment(argPath)
 
         const grandpaPath = p.parentPath.parentPath
         // check whether is thenable call
-        const isThenCall = grandpaPath &&
-          grandpaPath.type === 'MemberExpression' &&
-          grandpaPath.node.property.name === 'then'
+        const isThenCall = isThenCallGrandpa(grandpaPath)
 
         const hasArrowFunctionParent = grandpaPath &&
           grandpaPath.type === 'ArrowFunctionExpression' &&
@@ -72,6 +107,7 @@ module.exports = function pathChunkNamePlugin({ template }) {
 
         const isReturnParent = grandpaPath &&
           grandpaPath.type === 'ReturnStatement' &&
+          grandpaPath.node.argument &&
           grandpaPath.node.argument.type === 'CallExpression'
 
         // if need to convert to function, use delay mode
