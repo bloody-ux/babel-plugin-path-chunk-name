@@ -41,6 +41,18 @@ pluginTester({
     'import with other webpack magic comment, keep other magic comments and add webpackChunkName':
       'import(/* webpackPrefetch: true */"./Foo")',
     'delay mode': {
+    'function-level dynamic import inside Promise.all with .then':
+      'async function getTranslation() {\n' +
+      '  await Promise.all([\n' +
+      '    import(`./translations/${language}/translation.json`).then(\n' +
+      '      ({ default: translation }) => {\n' +
+      '        // ...\n' +
+      '      }\n' +
+      '    ),\n' +
+      '    // another promise...\n' +
+      '  ]);\n' +
+      '}',
+    'delay mode': {
       code: 'import("./Foo")',
       pluginOptions: { delay: true }
     },
